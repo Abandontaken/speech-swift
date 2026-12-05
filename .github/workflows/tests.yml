@@ -77,7 +77,6 @@ jobs:
           --skip SortformerTests
           --skip PersonaPlexTests
           --skip CosyVoiceTTSTests
-          --skip KokoroTTSTests
           --skip StreamingAudioPlayerTests
 
       - name: Build demo apps (release only)

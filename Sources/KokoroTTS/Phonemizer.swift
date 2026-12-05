@@ -48,11 +48,12 @@ public final class KokoroPhonemizer {
     /// Pad token ID (0).
     public let padId: Int = 0
 
-    /// Start-of-sequence token ID.
-    public let bosId: Int = 1
+    /// Start-of-sequence token ID. Kokoro wraps the phoneme ids in the pad id,
+    /// `[0, *ids, 0]`; in the vocabulary, ids 1 and 2 are `;` and `:`.
+    public let bosId: Int = 0
 
-    /// End-of-sequence token ID.
-    public let eosId: Int = 2
+    /// End-of-sequence token ID (the pad id, as for `bosId`).
+    public let eosId: Int = 0
 
     /// Dictionary entry: either a simple phoneme string or POS-tagged heteronym.
     enum DictEntry {
@@ -217,13 +218,21 @@ public final class KokoroPhonemizer {
 
         var ids = [bosId]
 
-        // Tokenize IPA string character by character
-        for char in phonemes {
-            let s = String(char)
-            if let id = vocab[s] {
+        for character in phonemes {
+            let symbol = String(character)
+            // String lookup also recognizes canonically equivalent IPA symbols.
+            if let id = vocab[symbol] {
                 ids.append(id)
+                continue
             }
-            // Unknown chars silently dropped
+
+            // A vowel and its combining nasal mark can each have a token ID.
+            let scalars = symbol.unicodeScalars
+            guard scalars.count > 1 else { continue }
+            let scalarIDs = scalars.compactMap { vocab[String($0)] }
+            if scalarIDs.count == scalars.count {
+                ids.append(contentsOf: scalarIDs)
+            }
         }
 
         ids.append(eosId)

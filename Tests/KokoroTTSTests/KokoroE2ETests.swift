@@ -131,6 +131,28 @@ final class E2EKokoroTests: XCTestCase {
         XCTAssertEqual(Double(offset), Double(joined.count), accuracy: Double(joined.count) * 0.05)
     }
 
+    func testSlowLongTextRendersInPlannedChunks() async throws {
+        let m = try await model()
+        let text = "The small red boat crossed the harbor before sunrise. The air was still, and the water looked like glass. "
+            + "When the boat came back, the market was open and the streets were already full. We bought apples, fresh bread, "
+            + "and a handful of bright yellow flowers. Later that afternoon we walked up the hill and watched the sun disappear."
+        let speed: Float = 0.8
+        let planned = KokoroTTSModel.chunkPlan(text, countTokens: {
+            m.phonemizer.tokenize($0, maxLength: .max).count
+        }, speed: speed)
+        var sampleCounts: [Int] = []
+        var finalFlags: [Bool] = []
+        try m.synthesizeChunks(text: text, voice: "af_heart", language: "en", speed: speed) { samples, isFinal in
+            sampleCounts.append(samples.count)
+            finalFlags.append(isFinal)
+        }
+        XCTAssertGreaterThan(planned.count, 1)
+        XCTAssertEqual(sampleCounts.count, planned.count)
+        XCTAssertTrue(sampleCounts.allSatisfy { $0 > 0 })
+        XCTAssertEqual(finalFlags.filter { $0 }.count, 1)
+        XCTAssertEqual(finalFlags.last, true)
+    }
+
     func testSynthesizeShortText() async throws {
         let m = try await model()
         let audio = try m.synthesize(text: "Hi", voice: "af_heart")
@@ -142,6 +164,23 @@ final class E2EKokoroTests: XCTestCase {
         // Verify phonemizer works via synthesis (if tokenization fails, synthesis throws)
         let audio = try m.synthesize(text: "Hello world", voice: "af_heart")
         XCTAssertGreaterThan(audio.count, 1000)
+    }
+
+    func testSynthesizeNasalVowelsAcrossLanguages() async throws {
+        let m = try await model()
+        let cases: [(text: String, voice: String, language: String, word: String, tokens: [Int])] = [
+            ("C’est un bon vin blanc.", "ff_siwis", "fr", "bon", [44, 156, 76, 17]),
+            ("Não, não tenho pão.", "pf_dora", "pt", "não", [56, 156, 70, 17, 135, 17]),
+            ("मैं ठीक हूँ।", "hf_alpha", "hi", "हूँ", [63, 17, 158]),
+        ]
+        for sample in cases {
+            let ids = m.phonemizer.tokenize(sample.word, language: sample.language)
+            XCTAssertEqual(Array(ids.dropFirst().dropLast()), sample.tokens, sample.word)
+            let audio = try m.synthesize(text: sample.text, voice: sample.voice, language: sample.language)
+            XCTAssertGreaterThan(audio.count, 1_000, sample.text)
+            let rms = sqrt(audio.reduce(Float(0)) { $0 + $1 * $1 } / Float(audio.count))
+            XCTAssertGreaterThan(rms, 0.001, sample.text)
+        }
     }
 
     // MARK: - Chinese Roundtrip
